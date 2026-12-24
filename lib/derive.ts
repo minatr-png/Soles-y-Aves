@@ -1,5 +1,5 @@
 // Derivaciones puras compartidas por Panel, Año y Movimientos. Todo se
-// calcula en cliente a partir del año completo de movimientos ya traído
+// calcula en cliente a partir del histórico de movimientos ya traído
 // (ver SCHEMA.sql, sección "reading", para las reglas de agregación).
 
 import type { Account, Category, HouseholdMember, Transaction } from "@/lib/supabase/types";

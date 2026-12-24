@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { LinkPendingWatcher } from "@/components/link-pending-watcher";
+import { useSearchParams } from "next/navigation";
 import { BlurredAmount } from "@/components/blurred-amount";
 import type { Account, Category, HouseholdMember, Transaction } from "@/lib/supabase/types";
 import { money, money2, signed } from "@/lib/format";
+import { currentSearchParams, updateSearchParams } from "@/lib/url-state";
 import {
   MONTHS_FULL,
   accountBalance,
@@ -28,13 +27,24 @@ import {
 } from "@/lib/derive";
 
 type Props = {
-  year: number;
   members: HouseholdMember[];
   accounts: Account[];
   categories: Category[];
-  transactions: Transaction[];
+  // Histórico completo: el mes/año se eligen en cliente (?y=&m=), sin volver
+  // al servidor al cambiar de mes.
   allTransactions: Transaction[];
 };
+
+// Mes seleccionado según ?y=&m=. Sin ?m: el mes actual si es el año en curso,
+// diciembre si es otro año.
+function selectedMonth(params: URLSearchParams): { year: number; month: number } {
+  const now = new Date();
+  const yParam = params.get("y");
+  const year = yParam ? Number(yParam) : now.getFullYear();
+  const mParam = params.get("m");
+  const month = mParam ? Number(mParam) : year === now.getFullYear() ? now.getMonth() + 1 : 12;
+  return { year, month };
+}
 
 function amountNode(tx: Transaction) {
   if (tx.kind === "expense") {
@@ -48,45 +58,33 @@ function amountNode(tx: Transaction) {
   return <span className="figure-transfer">{money2(tx.amount_cents)}</span>;
 }
 
-export function PanelView({
-  year,
-  members,
-  accounts,
-  categories,
-  transactions,
-  allTransactions,
-}: Props) {
-  const pathname = usePathname();
+export function PanelView({ members, accounts, categories, allTransactions }: Props) {
   const searchParams = useSearchParams();
   const [notesOpen, setNotesOpen] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [accountsState, setAccountsState] = useState<"closed" | "open" | "closing">("closed");
-  const [pickerYear, setPickerYear] = useState(year);
+  const [pickerYear, setPickerYear] = useState(() => selectedMonth(searchParams).year);
 
   const now = new Date();
-  const isCurrentYear = year === now.getFullYear();
-  const mParam = searchParams.get("m");
-  const month = mParam ? Number(mParam) : isCurrentYear ? now.getMonth() + 1 : 12;
+  const { year, month } = selectedMonth(searchParams);
   const ownerScope = (searchParams.get("owner") as OwnerScope | null) ?? "all";
 
-  // Marks the target month active immediately, instead of waiting for the
-  // navigation (and whatever data it depends on) to actually complete. Reset
-  // during render (not an effect) once the URL catches up to the click.
-  const monthKey = `${year}-${month}`;
-  const [prevMonthKey, setPrevMonthKey] = useState(monthKey);
-  const [pendingStep, setPendingStep] = useState<{ year: number; month: number } | null>(null);
-  const [pickerPendingKey, setPickerPendingKey] = useState<string | null>(null);
-  if (monthKey !== prevMonthKey) {
-    setPrevMonthKey(monthKey);
-    setPendingStep(null);
-    setPickerPendingKey(null);
+  // Cambiar de mes solo toca la URL (ver lib/url-state.ts): los datos ya
+  // están aquí, así que el cambio es inmediato y no se ven pasar los meses
+  // intermedios al pulsar ‹ varias veces seguidas.
+  function goToMonth(y: number, m: number) {
+    updateSearchParams((params) => {
+      params.set("y", String(y));
+      params.set("m", String(m));
+    });
   }
-  const displayYear = pendingStep?.year ?? year;
-  const displayMonth = pendingStep?.month ?? month;
 
-  function stepTarget(delta: number) {
-    let m = displayMonth + delta;
-    let y = displayYear;
+  function step(delta: number) {
+    // Desde la URL actual, no desde el render, para que clics muy seguidos
+    // se acumulen aunque React no haya pintado todavía el anterior.
+    const current = selectedMonth(currentSearchParams());
+    let m = current.month + delta;
+    let y = current.year;
     if (m < 1) {
       m = 12;
       y -= 1;
@@ -94,23 +92,11 @@ export function PanelView({
       m = 1;
       y += 1;
     }
-    return { year: y, month: m };
-  }
-
-  function monthHref(y: number, m: number) {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("y", String(y));
-    params.set("m", String(m));
-    return `${pathname}?${params.toString()}`;
-  }
-
-  function stepHref(delta: number) {
-    const { year: y, month: m } = stepTarget(delta);
-    return monthHref(y, m);
+    goToMonth(y, m);
   }
 
   function openPicker() {
-    setPickerYear(displayYear);
+    setPickerYear(year);
     setPickerOpen(true);
   }
 
@@ -133,26 +119,14 @@ export function PanelView({
     return () => window.removeEventListener("scroll", onScroll);
   }, [accountsState, closeAccounts]);
 
-  const [pendingLinks, setPendingLinks] = useState<Set<string>>(new Set());
-  const handlePendingChange = useCallback((id: string, pending: boolean) => {
-    setPendingLinks((prev) => {
-      const isPending = prev.has(id);
-      if (pending === isPending) return prev;
-      const next = new Set(prev);
-      if (pending) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-  const isMonthLoading = pendingLinks.size > 0 || pickerPendingKey !== null;
-
   const scopeIds = useMemo(
     () => scopedAccountIds(accounts, members, ownerScope),
     [accounts, members, ownerScope],
   );
+  // isInMonth/isThroughMonth ya acotan por año, así que basta con el alcance.
   const scopedTx = useMemo(
-    () => transactions.filter((t) => isTransactionInScope(t, scopeIds)),
-    [transactions, scopeIds],
+    () => allTransactions.filter((t) => isTransactionInScope(t, scopeIds)),
+    [allTransactions, scopeIds],
   );
   const monthTx = useMemo(
     () => scopedTx.filter((t) => isInMonth(t, year, month)),
@@ -207,14 +181,14 @@ export function PanelView({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
-          <Link
-            href={stepHref(-1)}
+          <button
+            type="button"
             className="month-stepper-btn"
             aria-label="Mes anterior"
-            onClick={() => setPendingStep(stepTarget(-1))}
+            onClick={() => step(-1)}
           >
-            ‹<LinkPendingWatcher id="prev" onPendingChange={handlePendingChange} />
-          </Link>
+            ‹
+          </button>
           <button
             type="button"
             className="month-stepper-label month-stepper-label-btn"
@@ -222,18 +196,18 @@ export function PanelView({
             aria-haspopup="dialog"
             aria-expanded={pickerOpen}
           >
-            <span key={`${displayYear}-${displayMonth}`} className="stepper-label-animate">
-              {MONTHS_FULL[displayMonth - 1]} {displayYear}
+            <span key={`${year}-${month}`} className="stepper-label-animate">
+              {MONTHS_FULL[month - 1]} {year}
             </span>
           </button>
-          <Link
-            href={stepHref(1)}
+          <button
+            type="button"
             className="month-stepper-btn"
             aria-label="Mes siguiente"
-            onClick={() => setPendingStep(stepTarget(1))}
+            onClick={() => step(1)}
           >
-            ›<LinkPendingWatcher id="next" onPendingChange={handlePendingChange} />
-          </Link>
+            ›
+          </button>
         </div>
         <div className="total-money-wrap">
           <button
@@ -414,11 +388,6 @@ export function PanelView({
         )}
       </div>
 
-      <div className="filter-loading-toast" data-visible={isMonthLoading} role="status" aria-live="polite">
-        <span className="filter-loading-spinner" aria-hidden />
-        Actualizando…
-      </div>
-
       {pickerOpen && (
         <div className="sheet-veil" onClick={() => setPickerOpen(false)}>
           <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -463,25 +432,19 @@ export function PanelView({
                 const isSelected = pickerYear === year && m === month;
                 const isCurrent = pickerYear === now.getFullYear() && m === now.getMonth() + 1;
                 return (
-                  <Link
+                  <button
                     key={label}
-                    href={monthHref(pickerYear, m)}
+                    type="button"
                     className="month-picker-cell"
                     data-active={isSelected}
                     data-current={isCurrent}
                     onClick={() => {
-                      const key = `${pickerYear}-${m}`;
-                      setPendingStep({ year: pickerYear, month: m });
-                      setPickerPendingKey(key);
+                      goToMonth(pickerYear, m);
                       setPickerOpen(false);
                     }}
                   >
                     {label}
-                    <LinkPendingWatcher
-                      id={`picker-${pickerYear}-${m}`}
-                      onPendingChange={handlePendingChange}
-                    />
-                  </Link>
+                  </button>
                 );
               })}
             </div>

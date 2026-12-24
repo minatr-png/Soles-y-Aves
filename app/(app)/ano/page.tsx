@@ -1,18 +1,15 @@
 import {
   getHousehold,
   listAccounts,
+  listAllTransactions,
   listCategories,
   listMembers,
-  listTransactionsForYear,
 } from "@/lib/data";
 import { AnoView } from "@/components/ano-view";
 
-export default async function AnoPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
-  const params = await searchParams;
+// ?y=&owner= se leen en cliente (AnoView) sobre el histórico completo:
+// cambiar de año o de persona no vuelve a ejecutar esta página.
+export default async function AnoPage() {
   const household = await getHousehold();
 
   if (!household) {
@@ -26,19 +23,15 @@ export default async function AnoPage({
     );
   }
 
-  const yParam = Array.isArray(params.y) ? params.y[0] : params.y;
-  const year = yParam ? Number(yParam) : new Date().getFullYear();
-
   const [members, accounts, categories, transactions] = await Promise.all([
     listMembers(household.id),
     listAccounts(household.id),
     listCategories(household.id),
-    listTransactionsForYear(household.id, year),
+    listAllTransactions(household.id),
   ]);
 
   return (
     <AnoView
-      year={year}
       members={members}
       accounts={accounts}
       categories={categories}

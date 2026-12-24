@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { Account, Category, HouseholdMember, Transaction } from "@/lib/supabase/types";
 import { money, money2, signed } from "@/lib/format";
 import { BlurredAmount, isBlurredCategoryId } from "@/components/blurred-amount";
+import { currentSearchParams, updateSearchParams } from "@/lib/url-state";
 import {
   MONTHS_FULL,
   MONTHS_SHORT,
@@ -16,12 +17,18 @@ import {
 } from "@/lib/derive";
 
 type Props = {
-  year: number;
   members: HouseholdMember[];
   accounts: Account[];
   categories: Category[];
+  // Histórico completo: el año se elige en cliente (?y=), sin volver al
+  // servidor al cambiarlo.
   transactions: Transaction[];
 };
+
+function selectedYear(params: URLSearchParams): number {
+  const yParam = params.get("y");
+  return yParam ? Number(yParam) : new Date().getFullYear();
+}
 
 function scopeLabel(scope: OwnerScope, members: HouseholdMember[]): string {
   if (scope === "all") return "Todas las cuentas";
@@ -30,29 +37,18 @@ function scopeLabel(scope: OwnerScope, members: HouseholdMember[]): string {
   return `Cuentas de ${member?.display_name ?? "Miembro"}`;
 }
 
-export function AnoView({ year, members, accounts, categories, transactions }: Props) {
+export function AnoView({ members, accounts, categories, transactions }: Props) {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const ownerScope = (searchParams.get("owner") as OwnerScope | null) ?? "all";
+  const year = selectedYear(searchParams);
 
-  // Marks the target year active immediately so repeated clicks accumulate
-  // instead of each one computing from the same stale `year` prop while the
-  // navigation is still in flight. Reset during render once the URL catches
-  // up to the click.
-  const [prevYear, setPrevYear] = useState(year);
-  const [pendingYear, setPendingYear] = useState<number | null>(null);
-  if (year !== prevYear) {
-    setPrevYear(year);
-    setPendingYear(null);
-  }
-  const displayYear = pendingYear ?? year;
-
-  function goYear(newYear: number) {
-    setPendingYear(newYear);
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("y", String(newYear));
-    router.push(`${pathname}?${params.toString()}`);
+  // Solo toca la URL (ver lib/url-state.ts): el cambio de año se calcula en
+  // cliente con los datos que ya hay, sin esperar al servidor. Parte de la
+  // URL actual para que clics muy seguidos se acumulen.
+  function goYear(delta: number) {
+    const target = selectedYear(currentSearchParams()) + delta;
+    updateSearchParams((params) => params.set("y", String(target)));
   }
 
   function goToMonth(month: number) {
@@ -66,9 +62,13 @@ export function AnoView({ year, members, accounts, categories, transactions }: P
     () => scopedAccountIds(accounts, members, ownerScope),
     [accounts, members, ownerScope],
   );
+  const yearTx = useMemo(
+    () => transactions.filter((t) => t.occurred_on.startsWith(`${year}-`)),
+    [transactions, year],
+  );
   const scopedTx = useMemo(
-    () => transactions.filter((t) => isTransactionInScope(t, scopeIds)),
-    [transactions, scopeIds],
+    () => yearTx.filter((t) => isTransactionInScope(t, scopeIds)),
+    [yearTx, scopeIds],
   );
   const scopedExpenseTx = useMemo(() => scopedTx.filter((t) => t.kind === "expense"), [scopedTx]);
 
@@ -104,18 +104,18 @@ export function AnoView({ year, members, accounts, categories, transactions }: P
             type="button"
             className="month-stepper-btn"
             aria-label="Año anterior"
-            onClick={() => goYear(displayYear - 1)}
+            onClick={() => goYear(-1)}
           >
             ‹
           </button>
-          <span key={displayYear} className="month-stepper-label stepper-label-animate">
-            {displayYear}
+          <span key={year} className="month-stepper-label stepper-label-animate">
+            {year}
           </span>
           <button
             type="button"
             className="month-stepper-btn"
             aria-label="Año siguiente"
-            onClick={() => goYear(displayYear + 1)}
+            onClick={() => goYear(1)}
           >
             ›
           </button>

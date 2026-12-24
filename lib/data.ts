@@ -72,34 +72,18 @@ export const listCategories = cache(async (householdId: string): Promise<Categor
   return data ?? [];
 });
 
-export const listTransactionsForYear = cache(
-  async (householdId: string, year: number): Promise<Transaction[]> => {
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("*")
-      .eq("household_id", householdId)
-      .gte("occurred_on", `${year}-01-01`)
-      .lt("occurred_on", `${year + 1}-01-01`)
-      // occurred_on has no time component (a movement happens on a day, not
-      // at an instant), so created_at breaks ties among same-day movements.
-      .order("occurred_on", { ascending: false })
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    return data ?? [];
-  },
-);
-
-// Sin filtro de año: usado para el saldo total en cuentas (ver saldo(account)
-// en SCHEMA.sql, sección "reading"), que necesita el histórico completo.
+// Histórico completo. Panel, Año y Movimientos lo usan todos: el saldo total
+// (ver saldo(account) en SCHEMA.sql, sección "reading") lo necesita entero, y
+// el año/mes/persona se eligen en cliente sobre él, sin volver al servidor
+// al cambiar un filtro (ver lib/url-state.ts).
 export const listAllTransactions = cache(async (householdId: string): Promise<Transaction[]> => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("transactions")
     .select("*")
     .eq("household_id", householdId)
-    // See listTransactionsForYear: created_at breaks same-day ties.
+    // occurred_on has no time component (a movement happens on a day, not
+    // at an instant), so created_at breaks ties among same-day movements.
     .order("occurred_on", { ascending: false })
     .order("created_at", { ascending: false });
 

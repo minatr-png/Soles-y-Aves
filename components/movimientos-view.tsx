@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { Account, Category, HouseholdMember, MovementKind, Transaction } from "@/lib/supabase/types";
 import { money2, signed } from "@/lib/format";
 import {
@@ -18,6 +18,7 @@ import {
 import { useMovementSheet } from "@/components/movement-sheet";
 import { BlurredAmount } from "@/components/blurred-amount";
 import { deleteTransaction } from "@/lib/mutations";
+import { updateSearchParams } from "@/lib/url-state";
 
 type Props = {
   members: HouseholdMember[];
@@ -52,7 +53,6 @@ function amountNode(tx: Transaction) {
 
 export function MovimientosView({ members, accounts, categories, transactions }: Props) {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { openEdit } = useMovementSheet();
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
@@ -70,16 +70,17 @@ export function MovimientosView({ members, accounts, categories, transactions }:
   const toParam = searchParams.get("to") ?? "";
 
   function setParams(entries: [string, string][]) {
-    const params = new URLSearchParams(searchParams.toString());
-    for (const [key, value] of entries) {
-      if (value === "all" || value === "") {
-        params.delete(key);
-      } else {
-        params.set(key, value);
+    // Filtrado en cliente: solo cambia la URL, sin re-ejecutar la página en
+    // el servidor (ver lib/url-state.ts).
+    updateSearchParams((params) => {
+      for (const [key, value] of entries) {
+        if (value === "all" || value === "") {
+          params.delete(key);
+        } else {
+          params.set(key, value);
+        }
       }
-    }
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname);
+    }, "replace");
   }
 
   function setParam(key: string, value: string) {

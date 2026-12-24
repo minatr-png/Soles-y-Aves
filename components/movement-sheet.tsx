@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { Account, Category, HouseholdMember, MovementKind, Transaction } from "@/lib/supabase/types";
 import { ownerLabel } from "@/lib/derive";
 import { createTransaction, updateTransaction } from "@/lib/mutations";
+import { updateSearchParams } from "@/lib/url-state";
 
 export type MovementSheetData = {
   householdId: string;
@@ -250,8 +251,14 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
       }
       closeSheet();
       if (pathname === "/") {
+        // Salta en el Panel al mes del movimiento. Solo cambia la URL (el
+        // Panel elige el mes en cliente, ver lib/url-state.ts); el refresh de
+        // abajo trae los datos nuevos.
         const [year, month] = form.date.split("-");
-        router.push(`/?y=${year}&m=${Number(month)}`, { scroll: false });
+        updateSearchParams((params) => {
+          params.set("y", year);
+          params.set("m", String(Number(month)));
+        });
       }
       router.refresh();
     } catch {

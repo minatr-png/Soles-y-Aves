@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { HouseholdMember } from "@/lib/supabase/types";
-import { LinkPendingWatcher } from "@/components/link-pending-watcher";
+import { updateSearchParams } from "@/lib/url-state";
 
 const TABS = [
   { href: "/", label: "Panel" },
@@ -59,9 +59,10 @@ export function ChromeHeader({ members }: Props) {
   const searchParams = useSearchParams();
   const actualOwner = searchParams.get("owner") ?? "all";
 
-  // Marks the clicked button active immediately, instead of waiting for the
-  // navigation (and whatever data it depends on) to actually complete. Reset
-  // during render (not an effect) once the URL catches up to the click.
+  // Marks the clicked button active immediately: the URL update below is
+  // applied in a transition, so the pill would otherwise wait for the whole
+  // view to re-render. Reset during render (not an effect) once the URL
+  // catches up to the click.
   const [prevActualOwner, setPrevActualOwner] = useState(actualOwner);
   const [pendingOwner, setPendingOwner] = useState<string | null>(null);
   if (actualOwner !== prevActualOwner) {
@@ -71,7 +72,7 @@ export function ChromeHeader({ members }: Props) {
   const currentOwner = pendingOwner ?? actualOwner;
 
   const filterRef = useRef<HTMLDivElement>(null);
-  const buttonRefs = useRef(new Map<string, HTMLAnchorElement>());
+  const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
   const [pillRect, setPillRect] = useState<{ left: number; top: number; width: number; height: number } | null>(
     null,
   );
@@ -103,19 +104,6 @@ export function ChromeHeader({ members }: Props) {
     };
   }, [currentOwner, members]);
 
-  const [pendingLinks, setPendingLinks] = useState<Set<string>>(new Set());
-  const handlePendingChange = useCallback((value: string, pending: boolean) => {
-    setPendingLinks((prev) => {
-      const isPending = prev.has(value);
-      if (pending === isPending) return prev;
-      const next = new Set(prev);
-      if (pending) next.add(value);
-      else next.delete(value);
-      return next;
-    });
-  }, []);
-  const isFilterLoading = pendingLinks.size > 0;
-
   const personOptions = [
     { value: "all", label: "Todo" },
     { value: "a", label: members[0]?.display_name ?? "Miembro 1" },
@@ -123,15 +111,15 @@ export function ChromeHeader({ members }: Props) {
     { value: "j", label: "Conjunta" },
   ];
 
-  function ownerHref(value: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value === "all") {
-      params.delete("owner");
-    } else {
-      params.set("owner", value);
-    }
-    const qs = params.toString();
-    return qs ? `${pathname}?${qs}` : pathname;
+  // Every view applies the person filter client-side to data it already
+  // has, so this only touches the URL (see lib/url-state.ts) instead of
+  // re-running the page on the server.
+  function selectOwner(value: string) {
+    setPendingOwner(value);
+    updateSearchParams((params) => {
+      if (value === "all") params.delete("owner");
+      else params.set("owner", value);
+    });
   }
 
   function tabHref(href: string) {
@@ -164,20 +152,20 @@ export function ChromeHeader({ members }: Props) {
               }
             />
             {personOptions.map((option) => (
-              <Link
+              <button
                 key={option.value}
+                type="button"
                 ref={(el) => {
                   if (el) buttonRefs.current.set(option.value, el);
                   else buttonRefs.current.delete(option.value);
                 }}
-                href={ownerHref(option.value)}
                 className="person-filter-btn"
                 data-active={currentOwner === option.value}
-                onClick={() => setPendingOwner(option.value)}
+                aria-pressed={currentOwner === option.value}
+                onClick={() => selectOwner(option.value)}
               >
                 {option.label}
-                <LinkPendingWatcher id={option.value} onPendingChange={handlePendingChange} />
-              </Link>
+              </button>
             ))}
           </div>
 
@@ -195,11 +183,6 @@ export function ChromeHeader({ members }: Props) {
           </nav>
         </div>
       </header>
-
-      <div className="filter-loading-toast" data-visible={isFilterLoading} role="status" aria-live="polite">
-        <span className="filter-loading-spinner" aria-hidden />
-        Actualizando…
-      </div>
     </>
   );
 }

@@ -66,27 +66,37 @@ all four routes), `y`/`m` (year/month — Panel, Año), `t`/`cat`/`acc`/`from`/`
 repo-wide convention (so a given view is always linkable/shareable) — new filters should follow it
 rather than introducing local-only state.
 
+**Filters change the URL shallowly, never via a server navigation.** Every view filters client-side
+over data it already has (Panel/Año/Movimientos all get the full `listAllTransactions` history and pick
+year/month/person/etc. in the browser), so filter clicks go through `updateSearchParams()` in
+`lib/url-state.ts` (`window.history.pushState`/`replaceState`, which Next 16 syncs into
+`useSearchParams`) — **not** `<Link>`/`router.push`/`router.replace`. A real navigation re-ran the page
+on the server for identical data: the UI looked frozen and rapid ‹ ‹ ‹ clicks painted every intermediate
+month as each response landed. Consequently no page reads `searchParams` server-side. Handlers compute
+the next value from `currentSearchParams()` (i.e. `window.location`), not render state, so rapid clicks
+accumulate. Only tab switches and Año → Panel month drill-down are real navigations.
+
 ## `components/` — one file per view/concern, all client components
 
 Kebab-case filenames, PascalCase exports, `"use client"` at the top of every file (nothing here is a
 server component). Key files: `panel-view.tsx`, `ano-view.tsx`, `movimientos-view.tsx`,
 `ajustes-view.tsx` (one per route above), `chrome-header.tsx` (header + person filter + tab bar, plus
 a `ChromeHeaderFallback` for its Suspense boundary), `movement-sheet.tsx` (global add/edit bottom
-sheet + its own React Context provider/hook, mounted once in `(app)/layout.tsx`),
-`link-pending-watcher.tsx` (uses `useLinkStatus()` to show an "Actualizando…" toast during in-flight
-`<Link>` navigation).
+sheet + its own React Context provider/hook, mounted once in `(app)/layout.tsx`).
 
-**Pending-state UX pattern**, used repeatedly (`chrome-header.tsx`, `panel-view.tsx`, `ano-view.tsx`,
-delete-in-`movimientos-view.tsx`): set a local "pending" value immediately on click/action, compare it
-against the real value during render, and let it reset once the URL/props/mutation catch up. This
-masks Next.js navigation and mutation latency without an effect. Follow this pattern for new
-interactive filters/actions rather than adding a spinner-and-await.
+**Pending-state UX pattern** (`chrome-header.tsx` person pill, delete-in-`movimientos-view.tsx`): set a
+local "pending" value immediately on click/action, compare it against the real value during render,
+and let it reset once the URL/props/mutation catch up. This masks latency without an effect — for
+filters it's only needed where the control should react before the (transition-scheduled) re-render of
+a heavy view; month/year steppers just read the URL. Prefer this (or a shallow URL update, see Routes)
+over a spinner-and-await.
 
 ## `lib/` — one concern per file, kebab-case
 
 - **`data.ts`** — reads only, `import "server-only"`, every export wrapped in React `cache()` to dedupe
   per-request Supabase calls (layout + page often want the same data). Exports: `getHousehold`,
-  `listMembers`, `listAccounts`, `listCategories`, `listTransactionsForYear`, `listAllTransactions`.
+  `listMembers`, `listAccounts`, `listCategories`, `listAllTransactions` (full history — the only
+  transactions query; views scope by year/month client-side).
 - **`mutations.ts`** — writes, deliberately **not** server-only — called straight from `"use client"`
   components using the browser's already-authenticated session. Exports: `createTransaction`,
   `createCategory`, `renameCategory`, `archiveCategory`, `createAccount`, `renameAccount`,
@@ -97,6 +107,8 @@ interactive filters/actions rather than adding a spinner-and-await.
   Movimientos (owner/month/year scoping, totals, category rankings, donut math, balances, month
   labels). This is the business-logic layer — see "Domain model" below for the rules it encodes; this
   is "the easy thing to break" per in-code comments, so double-check aggregation changes here.
+- **`url-state.ts`** — browser-only `currentSearchParams()` / `updateSearchParams(update, "push" | "replace")`:
+  shallow URL filter updates (see "Filters change the URL shallowly" under Routes).
 - **`format.ts`** — `Intl.NumberFormat('es-ES', ...)` money helpers: `money`, `money2`, `moneyBalance`,
   `signed`.
 - **`supabase/client.ts`** — browser client (`createBrowserClient`). **`supabase/server.ts`** — server
