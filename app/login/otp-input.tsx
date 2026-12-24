@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 /**
  * Entrada de código OTP con una casilla por dígito.
@@ -17,6 +17,10 @@ export function OtpInput({
   value,
   onValueChange,
   autoFocus,
+  invalid = false,
+  busy = false,
+  describedBy,
+  inputRef: externalRef,
   groupSize = 4,
 }: {
   id: string;
@@ -25,10 +29,17 @@ export function OtpInput({
   value: string;
   onValueChange: (value: string) => void;
   autoFocus?: boolean;
+  /** Código rechazado: casillas en rojo y una sacudida breve. */
+  invalid?: boolean;
+  /** Comprobando: no editable, pero sin perder el foco ni el teclado. */
+  busy?: boolean;
+  describedBy?: string;
+  inputRef?: RefObject<HTMLInputElement | null>;
   /** Separación visual cada N casillas (como en los códigos impresos). */
   groupSize?: number;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = externalRef ?? ownRef;
   const [focused, setFocused] = useState(false);
   const cells = Array.from({ length }, (_, i) => i);
 
@@ -44,6 +55,8 @@ export function OtpInput({
   return (
     <div
       className="otp-field"
+      data-invalid={invalid}
+      data-busy={busy}
       onClick={() => inputRef.current?.focus()}
       role="presentation"
     >
@@ -57,7 +70,11 @@ export function OtpInput({
         autoComplete="one-time-code"
         autoFocus={autoFocus}
         required
-        maxLength={length}
+        // Sin maxLength: al pegar "1234 5678" el navegador cortaría el texto
+        // antes de quitar el espacio y se perdería el último dígito.
+        readOnly={busy}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
         className="otp-input"
         value={value}
         onChange={(event) =>

@@ -46,7 +46,9 @@ app/globals.css          all custom CSS — design tokens + component classes (T
 app/manifest.ts          PWA manifest
 app/actions.ts           "use server" — signOut()
 app/login/               public route, outside the (app) group — no app chrome
-  page.tsx, login-form.tsx ("use client", 2-step email→OTP UI), actions.ts ("use server": sendCode, verifyCode)
+  page.tsx (async: reads login cookies to pick the starting step), login-form.tsx ("use client", 2-step email→OTP UI),
+  otp-input.tsx (one real <input> under decorative digit cells), constants.ts (CODE_LENGTH, RESEND_COOLDOWN_S),
+  pending-code.ts ("server-only" login cookies), actions.ts ("use server": sendCode, verifyCode, cancelCode)
 app/(app)/               route group — authenticated app shell, no URL segment of its own
   layout.tsx             background blobs, Suspense-streamed <ChromeHeader/>, wraps children in MovementSheetProvider
   loading.tsx
@@ -110,7 +112,15 @@ No `hooks/`, `utils/`, `types/`, or `styles/` top-level dirs — everything colo
 
 Supabase email-OTP (magic code), not password-based:
 `app/login/actions.ts` → `sendCode` (`auth.signInWithOtp`) and `verifyCode` (`auth.verifyOtp`, then
-redirect to `/`), driven by `useActionState` in `login-form.tsx`'s 2-step (email → 6-digit code) UI.
+redirect to `/`), driven by `login-form.tsx`'s 2-step (email → 8-digit code) UI. The code auto-submits
+once complete; a rejected code clears the cells and shows the error until the user types again; "Reenviar"
+is gated by a 60 s countdown mirroring Supabase's per-email OTP rate limit.
+
+`app/login/pending-code.ts` keeps two httpOnly cookies: `ahorros-login-pending` (`{email, sentAt}`, 1 h —
+the OTP lifetime) so a reload / iOS discarding the PWA while the user reads their email lands back on step 2
+(server-rendered, no flash) instead of forcing a new code; and `ahorros-login-email` (1 year) to prefill
+step 1. `sendCode` sets them, `verifyCode` (on success) and `cancelCode` ("Usar otro correo") clear the
+pending one. They're unrelated to Supabase's own session cookies.
 
 **Root `proxy.ts`** is the actual gate (Next 16's `middleware.ts` replacement, see above): builds a
 Supabase server client from request cookies, calls `auth.getUser()`, redirects anything unauthenticated

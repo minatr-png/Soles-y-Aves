@@ -1,6 +1,9 @@
 import { LoginForm } from "./login-form";
+import { readLoginCookies } from "./pending-code";
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  const { rememberedEmail, pending } = await readLoginCookies();
+
   return (
     <>
       <div className="app-shell-bg" aria-hidden>
@@ -10,7 +13,11 @@ export default function LoginPage() {
       </div>
 
       <div className="auth-shell">
-        <LoginForm />
+        <LoginForm
+          initialStep={pending ? "code" : "email"}
+          initialEmail={pending?.email ?? rememberedEmail}
+          initialResendIn={pending?.resendInSeconds ?? 0}
+        />
       </div>
     </>
   );

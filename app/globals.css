@@ -47,6 +47,18 @@ body {
   outline-offset: 2px;
 }
 
+/* Tailwind v4 deja los botones con cursor por defecto; en escritorio la mano
+   indica qué se puede pulsar. En @layer base para que cualquier clase con su
+   propio cursor (grab, not-allowed…) siga mandando. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
 /* ---------------------------------------------------------- global chrome */
 
 .app-shell-bg {
@@ -1787,6 +1799,7 @@ body {
 .auth-lede strong {
   font-weight: 700;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .auth-form {
@@ -1855,6 +1868,33 @@ body {
 }
 
 /* Guion de reposo en la casilla activa, en lugar de un cursor parpadeante */
+/* Código rechazado: casillas en rojo + sacudida (se repite en cada error,
+   porque data-invalid vuelve a false en cuanto se escribe) */
+.otp-field[data-invalid="true"] .otp-cell {
+  border-color: var(--red);
+  background: var(--red-tint-bg);
+}
+
+.otp-field[data-invalid="true"] {
+  animation: otp-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes otp-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+/* Comprobando el código */
+.otp-field[data-busy="true"] .otp-cell {
+  opacity: 0.55;
+}
+
 .otp-cell[data-active="true"]:empty::after {
   content: "";
   position: absolute;
@@ -1869,6 +1909,10 @@ body {
   .otp-cell {
     transition: none;
   }
+
+  .otp-field[data-invalid="true"] {
+    animation: none;
+  }
 }
 
 .btn-auth {
@@ -1879,6 +1923,52 @@ body {
   font-size: 15px;
   font-weight: 800;
   box-shadow: 0 8px 26px rgba(236, 48, 19, 0.34);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition:
+    transform 0.12s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.btn-auth:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+/* Enviando/comprobando: se mantiene el rojo (no es "deshabilitado por
+   incompleto") y aparece un spinner */
+.btn-auth[data-busy="true"]:disabled {
+  background: var(--red);
+  color: #f3f2f2;
+  box-shadow: 0 8px 26px rgba(236, 48, 19, 0.34);
+}
+
+.btn-auth[data-busy="true"]::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(243, 242, 242, 0.35);
+  border-top-color: #f3f2f2;
+  animation: auth-spin 0.7s linear infinite;
+}
+
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-auth {
+    transition: none;
+  }
+
+  .btn-auth[data-busy="true"]::before {
+    animation-duration: 2s;
+  }
 }
 
 .btn-auth:disabled {
@@ -1896,8 +1986,51 @@ body {
   color: var(--ink-muted-55);
 }
 
-.btn-auth-ghost:hover {
+.btn-auth-ghost:hover:not(:disabled) {
   color: var(--ink);
+}
+
+.btn-auth-ghost:disabled {
+  opacity: 0.5;
+}
+
+/* "¿No te llega? … pide otro" */
+.auth-resend {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-muted-55);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.btn-auth-link {
+  margin-left: 0.3em;
+  padding: 2px 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: var(--red-deep);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-auth-link:disabled {
+  color: var(--ink-muted-55);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Región aria-live: siempre presente para que se anuncien los avisos, pero
+   cuando está vacía anula el hueco del flex del formulario */
+.auth-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-notes:empty {
+  margin-top: -14px;
 }
 
 .auth-note {

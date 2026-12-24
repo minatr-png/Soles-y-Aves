@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { CODE_LENGTH } from "./constants";
+import { forgetPendingCode, rememberPendingCode } from "./pending-code";
 
 export type SendCodeState = {
   status: "idle" | "success" | "error";
@@ -12,7 +14,11 @@ export async function sendCode(
   _prevState: SendCodeState,
   formData: FormData,
 ): Promise<SendCodeState> {
-  const email = String(formData.get("email") ?? "").trim();
+  // Supabase trata los correos sin distinguir mayúsculas; normalizar evita que
+  // el teclado del móvil ("Miguel@…") cree un "usuario" distinto en la cookie.
+  const email = String(formData.get("email") ?? "")
+    .trim()
+    .toLowerCase();
 
   if (!email) {
     return { status: "error", message: "Introduce un correo electrónico." };
@@ -23,11 +29,17 @@ export async function sendCode(
 
   if (error) {
     console.error("Error al enviar el código de acceso:", error.message);
+    const rateLimited =
+      error.status === 429 || error.code === "over_email_send_rate_limit";
     return {
       status: "error",
-      message: "No se ha podido enviar el código. Inténtalo de nuevo.",
+      message: rateLimited
+        ? "Has pedido varios códigos seguidos. Espera un minuto y vuelve a intentarlo."
+        : "No se ha podido enviar el código. Inténtalo de nuevo.",
     };
   }
+
+  await rememberPendingCode(email);
 
   return {
     status: "success",
@@ -45,12 +57,13 @@ export async function verifyCode(
   formData: FormData,
 ): Promise<VerifyCodeState> {
   const email = String(formData.get("email") ?? "").trim();
-  const token = String(formData.get("token") ?? "").trim();
+  // Por si llega con espacios o guiones (pegado desde el correo).
+  const token = String(formData.get("token") ?? "").replace(/\D/g, "");
 
-  if (!email || !token) {
+  if (!email || token.length !== CODE_LENGTH) {
     return {
       status: "error",
-      message: "Introduce el código que te hemos enviado.",
+      message: `Introduce los ${CODE_LENGTH} dígitos del código.`,
     };
   }
 
@@ -65,9 +78,16 @@ export async function verifyCode(
     console.error("Error al verificar el código:", error.message);
     return {
       status: "error",
-      message: "Código incorrecto o caducado. Pide uno nuevo.",
+      // Supabase devuelve el mismo error para código erróneo y caducado.
+      message: "Código incorrecto o caducado. Revísalo o pide uno nuevo.",
     };
   }
 
+  await forgetPendingCode();
   redirect("/");
+}
+
+/** "Usar otro correo": que una recarga no vuelva a abrir el paso 2. */
+export async function cancelCode() {
+  await forgetPendingCode();
 }
