@@ -14,17 +14,19 @@ import type {
 // this each navigation issued the same Supabase queries twice.
 export const getHousehold = cache(async (): Promise<Household | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  // getClaims() verifies the JWT locally (see proxy.ts) instead of a round
+  // trip to Supabase Auth ahead of every page's data waterfall. RLS still
+  // checks the same token on every query below.
+  const { data } = await supabase.auth.getClaims();
+  const userId = data?.claims.sub;
+  if (!userId) return null;
 
   // Embeds households(*) in the household_members query (single FK, see
   // SCHEMA.sql) instead of a second round trip to look it up by id.
   const { data: membership, error } = await supabase
     .from("household_members")
     .select("households(*)")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .limit(1);
 
   if (error) throw error;

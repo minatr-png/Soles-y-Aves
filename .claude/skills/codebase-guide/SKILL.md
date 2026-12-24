@@ -51,7 +51,7 @@ app/login/               public route, outside the (app) group — no app chrome
   pending-code.ts ("server-only" login cookies), actions.ts ("use server": sendCode, verifyCode, cancelCode)
 app/(app)/               route group — authenticated app shell, no URL segment of its own
   layout.tsx             background blobs, Suspense-streamed <ChromeHeader/>, wraps children in MovementSheetProvider
-  loading.tsx
+  loading.tsx            skeleton + always-visible "Cargando…" toast (reuses .filter-loading-toast)
   page.tsx                "/"            → Panel (monthly dashboard)
   ano/page.tsx            "/ano"         → Año (yearly overview)
   movimientos/page.tsx    "/movimientos" → Movimientos (transaction list/filter/search)
@@ -123,9 +123,15 @@ step 1. `sendCode` sets them, `verifyCode` (on success) and `cancelCode` ("Usar 
 pending one. They're unrelated to Supabase's own session cookies.
 
 **Root `proxy.ts`** is the actual gate (Next 16's `middleware.ts` replacement, see above): builds a
-Supabase server client from request cookies, calls `auth.getUser()`, redirects anything unauthenticated
+Supabase server client from request cookies, calls `auth.getClaims()`, redirects anything unauthenticated
 to `/login` unless the path is in `PUBLIC_PATHS = ["/login"]`; `config.matcher` excludes
 `_next/static`, `_next/image`, favicon/manifest/icon assets.
+
+**Use `getClaims()`, not `getUser()`, in `proxy.ts` and `getHousehold()`.** The project signs JWTs
+with ES256, so `getClaims()` checks the signature locally against the cached JWKS. `getUser()` is a
+round trip to Supabase Auth, and in the proxy it runs before the first byte of every request, which
+left the app blank on a cold load before `(app)/loading.tsx` could stream. RLS still checks the
+token on every query.
 
 Sign-out: `app/actions.ts` → `signOut()` server action, invoked via a plain `<form action={signOut}>`
 from the Panel and Ajustes views.
