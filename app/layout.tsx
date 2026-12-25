@@ -21,6 +21,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#eceaea",
+  // Necesario para que env(safe-area-inset-*) tenga valor en iOS: con la
+  // barra de estado black-translucent la app ya se pinta bajo ella, y la
+  // pantalla de movimientos usa el inset para no quedar debajo del reloj.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

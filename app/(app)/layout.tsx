@@ -1,5 +1,12 @@
 import { Suspense } from "react";
-import { getHousehold, listAccounts, listCategories, listMembers } from "@/lib/data";
+import {
+  getHousehold,
+  listAccounts,
+  listAllTransactions,
+  listCategories,
+  listMembers,
+} from "@/lib/data";
+import { accountBalance } from "@/lib/derive";
 import { ChromeHeader, ChromeHeaderFallback } from "@/components/chrome-header";
 import { MovementSheetProvider, type MovementSheetData } from "@/components/movement-sheet";
 import type { Household } from "@/lib/supabase/types";
@@ -10,13 +17,21 @@ async function getMovementSheetData(
   const household = await householdPromise;
   if (!household) return null;
 
-  const [accounts, categories, members] = await Promise.all([
+  // listAllTransactions va deduplicada por cache() con la de la página, así
+  // que esto no añade consulta. Solo bajan al cliente los saldos (uno por
+  // cuenta), no el histórico otra vez. Tras guardar, router.refresh() vuelve a
+  // pasar por aquí y la hoja muestra el saldo real de la BD (ver SheetForm).
+  const [accounts, categories, members, transactions] = await Promise.all([
     listAccounts(household.id),
     listCategories(household.id),
     listMembers(household.id),
+    listAllTransactions(household.id),
   ]);
 
-  return { householdId: household.id, accounts, categories, members };
+  const balances: Record<string, number> = {};
+  for (const account of accounts) balances[account.id] = accountBalance(account.id, transactions);
+
+  return { householdId: household.id, accounts, categories, members, balances };
 }
 
 async function ChromeHeaderAsync({

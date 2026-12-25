@@ -1029,6 +1029,126 @@ body {
   animation: sheet-up 0.26s cubic-bezier(0.22, 0.9, 0.24, 1) both;
 }
 
+/* Alta/edición de movimientos (components/movement-sheet.tsx): pantalla
+   completa en móvil, tarjeta centrada en escritorio. --vv-top/--vv-height los
+   pone MovementScreen desde visualViewport para que, con el teclado de iOS
+   abierto, la barra de acciones quede justo encima de él. */
+@keyframes mov-pop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mov-screen {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
+  z-index: 50;
+  display: flex;
+  overscroll-behavior: none;
+}
+
+.mov-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--sheet-bg);
+  animation: sheet-up 0.26s cubic-bezier(0.22, 0.9, 0.24, 1) both;
+}
+
+.mov-top {
+  flex: none;
+  padding: max(env(safe-area-inset-top), 14px) 20px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mov-top .sheet-header {
+  margin-bottom: 12px;
+}
+
+.mov-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 20px;
+}
+
+.mov-footer {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--sheet-bg);
+}
+
+/* Con teclado: la zona del indicador de inicio la tapa el teclado, y hay que
+   ganar alto para los campos. */
+.mov-screen[data-keyboard="true"] .mov-footer {
+  padding-bottom: 10px;
+}
+
+.mov-screen[data-keyboard="true"] .mov-top {
+  padding-top: max(env(safe-area-inset-top), 8px);
+}
+
+.mov-screen[data-keyboard="true"] .mov-top .sheet-header {
+  margin-bottom: 8px;
+}
+
+.mov-screen[data-keyboard="true"] .sheet-balance {
+  margin-bottom: 8px;
+  padding: 6px 12px;
+}
+
+@media (min-width: 640px) {
+  .mov-screen {
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(32, 30, 29, 0.42);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    animation: veil-in 0.18s ease-out both;
+  }
+
+  .mov-panel {
+    max-width: 560px;
+    height: auto;
+    max-height: 100%;
+    border-radius: 26px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 18px 60px rgba(32, 30, 29, 0.34);
+    animation: mov-pop 0.22s cubic-bezier(0.22, 0.9, 0.24, 1) both;
+  }
+
+  .mov-top {
+    padding: 20px 24px 0;
+  }
+
+  .mov-body {
+    padding: 18px 24px 20px;
+  }
+
+  .mov-footer {
+    padding: 14px 24px 18px;
+  }
+}
+
 .sheet-handle {
   position: sticky;
   top: 0;
@@ -1127,7 +1247,8 @@ body {
   border: 1px solid var(--rule-strong);
   background: rgba(255, 255, 255, 0.75);
   padding: 0 14px;
-  font-size: 14px;
+  /* 16px como mínimo: iOS hace zoom al enfocar campos con letra más pequeña. */
+  font-size: 16px;
   font-family: inherit;
   color: var(--ink);
 }
@@ -1151,10 +1272,54 @@ body {
   color: var(--red-deep);
 }
 
-.sheet-actions {
+/* Saldo de la(s) cuenta(s) elegidas, arriba de la hoja: tras cada alta
+   encadenada sirve para comprobar que el movimiento entró bien. */
+.sheet-balance {
   display: flex;
-  gap: 8px;
-  margin-top: 24px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--rule);
+  background: #ffffff;
+}
+
+.sheet-balance-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sheet-balance-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted-70);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-balance-value {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.2s ease;
+}
+
+.sheet-balance[data-refreshing="true"] .sheet-balance-value {
+  opacity: 0.45;
+}
+
+.sheet-balance-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--green-deep);
+}
+
+.sheet-balance[data-refreshing="true"] .sheet-balance-status {
+  color: var(--ink-muted-55);
 }
 
 .btn-save {
@@ -1690,6 +1855,21 @@ body {
   padding: 0 10px;
 }
 
+/* iOS hace zoom al enfocar campos con letra de menos de 16px. Solo en
+   pantallas táctiles, para no cambiar la densidad en escritorio. Los filtros
+   de Movimientos van aquí también; .filter-clear es un botón y no lo
+   necesita. (.field-control ya es 16px siempre.) */
+@media (pointer: coarse) {
+  input.filter-control,
+  select.filter-control,
+  .create-name-input,
+  .category-name-input,
+  .account-name-input,
+  .owner-select {
+    font-size: 16px;
+  }
+}
+
 .acc-usage {
   font-size: 12px;
   font-weight: 600;
@@ -1824,6 +2004,8 @@ body {
   width: 100%;
   opacity: 0;
   font: inherit;
+  /* Invisible, pero iOS decide el zoom por su tamaño de letra real. */
+  font-size: 16px;
   cursor: text;
 }
 

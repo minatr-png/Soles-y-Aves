@@ -82,7 +82,21 @@ Kebab-case filenames, PascalCase exports, `"use client"` at the top of every fil
 server component). Key files: `panel-view.tsx`, `ano-view.tsx`, `movimientos-view.tsx`,
 `ajustes-view.tsx` (one per route above), `chrome-header.tsx` (header + person filter + tab bar, plus
 a `ChromeHeaderFallback` for its Suspense boundary), `movement-sheet.tsx` (global add/edit bottom
-sheet + its own React Context provider/hook, mounted once in `(app)/layout.tsx`).
+sheet + its own React Context provider/hook, mounted once in `(app)/layout.tsx`). The layout feeds it
+`MovementSheetData` = accounts/categories/members + `balances` (per-account all-time `accountBalance`,
+computed server-side over the `cache()`-deduped `listAllTransactions`, so only one number per account
+ships to the client). **Creating keeps the sheet open** for chained entry: kind/date/account(s) stay,
+amount/category/note clear, a balance card at the top shows the selected account(s)' saldo plus a
+"✓ Guardado: …" line, dimmed as "Actualizando saldo…" until `router.refresh()` delivers a new data
+object (compared by identity in render). Editing still closes on save. Despite the name it's no longer
+a bottom sheet: `MovementScreen` renders it **full-screen on mobile / centred card ≥640px** (`.mov-*`
+classes; the generic `.sheet*` classes are still used by Panel's month picker). It closes only via ×,
+Cancelar/Hecho or Escape (no tap-outside/swipe). For iOS it tracks `window.visualViewport` into
+`--vv-top`/`--vv-height` so the pinned action bar sits above the keyboard, focuses the amount input
+synchronously inside the submit gesture (iOS won't raise the keyboard after an `await`), and `.field-control`
+is 16px (shared with the login email field; iOS zooms on focus below 16px). Same rule app-wide:
+Ajustes/Movimientos text inputs and selects go to 16px under `@media (pointer: coarse)` in
+`globals.css` — any new text input/select needs ≥16px on touch screens. The root `viewport` sets `viewportFit: "cover"` so `env(safe-area-inset-*)` works.
 
 **Pending-state UX pattern** (`chrome-header.tsx` person pill, delete-in-`movimientos-view.tsx`): set a
 local "pending" value immediately on click/action, compare it against the real value during render,

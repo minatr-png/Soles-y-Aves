@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, use, Suspense } from "react";
+import { createContext, useContext, useEffect, useRef, useState, use, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Account, Category, HouseholdMember, MovementKind, Transaction } from "@/lib/supabase/types";
 import { ownerLabel } from "@/lib/derive";
 import { createTransaction, updateTransaction } from "@/lib/mutations";
+import { money, moneyBalance } from "@/lib/format";
 import { updateSearchParams } from "@/lib/url-state";
 
 export type MovementSheetData = {
@@ -12,6 +13,17 @@ export type MovementSheetData = {
   accounts: Account[];
   categories: Category[];
   members: HouseholdMember[];
+  // Saldo histórico por cuenta en céntimos (saldo(account), calculado en el
+  // layout sobre listAllTransactions).
+  balances: Record<string, number>;
+};
+
+// Último movimiento creado sin cerrar la hoja. `staleData` es el objeto de
+// datos que había al guardar: mientras siga siendo el mismo, el refresh no ha
+// llegado y el saldo mostrado todavía no incluye ese movimiento.
+type LastSaved = {
+  label: string;
+  staleData: MovementSheetData | null;
 };
 
 type FormState = {
@@ -24,6 +36,8 @@ type FormState = {
   categoryId: string;
   note: string;
 };
+
+type FormUpdate = FormState | ((prev: FormState) => FormState);
 
 type MovementSheetContextValue = {
   openNew: () => void;
@@ -82,6 +96,10 @@ function finalizeAmountInput(value: string): string {
   return `${numeric.toFixed(2)}€`;
 }
 
+function parseAmount(value: string): number {
+  return Number(value.replace(/€/g, "").replace(",", "."));
+}
+
 function formFromTransaction(tx: Transaction): FormState {
   return {
     id: tx.id,
@@ -124,6 +142,13 @@ export function MovementSheetProvider({ dataPromise, children }: Props) {
     setForm(null);
   }
 
+  // Admite actualización funcional: al encadenar altas, el reset tras guardar
+  // tiene que partir del estado actual (el usuario puede haber empezado a
+  // escribir el siguiente importe mientras se guardaba).
+  function updateForm(update: FormUpdate) {
+    setForm((prev) => (prev === null ? prev : typeof update === "function" ? update(prev) : update));
+  }
+
   return (
     <MovementSheetContext.Provider value={{ openNew, openEdit }}>
       {children}
@@ -134,7 +159,7 @@ export function MovementSheetProvider({ dataPromise, children }: Props) {
 
       {form && (
         <Suspense fallback={<SheetFallback onClose={close} />}>
-          <SheetForm dataPromise={dataPromise} form={form} onFormChange={setForm} onClose={close} />
+          <SheetForm dataPromise={dataPromise} form={form} onFormChange={updateForm} onClose={close} />
         </Suspense>
       )}
     </MovementSheetContext.Provider>
@@ -143,21 +168,113 @@ export function MovementSheetProvider({ dataPromise, children }: Props) {
 
 function SheetFallback({ onClose }: { onClose: () => void }) {
   return (
-    <div className="sheet-veil" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle">
-          <span className="sheet-handle-bar" />
+    <MovementScreen onClose={onClose}>
+      <div className="mov-panel">
+        <div className="mov-top">
+          <div className="sheet-header">
+            <h2 className="sheet-title">Nuevo movimiento</h2>
+            <button type="button" className="sheet-close" aria-label="Cerrar" onClick={onClose}>
+              ×
+            </button>
+          </div>
         </div>
-        <p className="mt-2 text-sm text-[rgba(32,30,29,.7)]">Cargando…</p>
+        <div className="mov-body">
+          <p className="text-sm text-[rgba(32,30,29,.7)]">Cargando…</p>
+        </div>
       </div>
+    </MovementScreen>
+  );
+}
+
+// Pantalla completa en móvil, tarjeta centrada en escritorio (ver .mov-* en
+// globals.css). Solo se cierra con ×, Cancelar/Hecho o Escape: nada de tocar
+// fuera ni arrastrar, para no perder el borrador mientras se encadenan altas.
+//
+// iOS no encoge el layout viewport al abrir el teclado: lo pone encima y
+// desplaza el visual viewport. Por eso la pantalla se ajusta al visual
+// viewport (--vv-top/--vv-height) y así la barra de Guardar queda justo sobre
+// el teclado. Es sincronizar con un sistema externo, de ahí el efecto; se
+// escribe en el estilo del nodo para no re-renderizar el formulario.
+function MovementScreen({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const screenRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const node = screenRef.current;
+    if (!node) return;
+    const screen: HTMLDivElement = node;
+
+    const html = document.documentElement;
+    const prevOverflow = html.style.overflow;
+    html.style.overflow = "hidden";
+
+    const vv = window.visualViewport;
+    let frame = 0;
+
+    function sync() {
+      if (!vv) return;
+      screen.style.setProperty("--vv-top", `${vv.offsetTop}px`);
+      screen.style.setProperty("--vv-height", `${vv.height}px`);
+      // clientHeight del <html> es el layout viewport, que el teclado de iOS no
+      // cambia; si el visual es bastante más bajo, el teclado está abierto.
+      screen.dataset.keyboard = String(html.clientHeight - vv.height > 120);
+    }
+
+    function onResize() {
+      sync();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => revealFocused(screen));
+    }
+
+    sync();
+    vv?.addEventListener("resize", onResize);
+    vv?.addEventListener("scroll", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener("resize", onResize);
+      vv?.removeEventListener("scroll", sync);
+      html.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  return (
+    <div
+      ref={screenRef}
+      className="mov-screen"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mov-title"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+      onFocus={(e) => {
+        const screen = e.currentTarget;
+        requestAnimationFrame(() => revealFocused(screen));
+      }}
+    >
+      {children}
     </div>
   );
+}
+
+// Si el campo enfocado ha quedado tapado por la barra superior o la de
+// acciones (p. ej. al abrirse el teclado), desplaza solo la zona de campos
+// en vez de dejar que iOS mueva toda la página.
+function revealFocused(screen: HTMLElement) {
+  const body = screen.querySelector<HTMLElement>(".mov-body");
+  const active = document.activeElement;
+  if (!body || !(active instanceof HTMLElement) || !body.contains(active)) return;
+
+  const margin = 12;
+  const a = active.getBoundingClientRect();
+  const b = body.getBoundingClientRect();
+  if (a.bottom > b.bottom - margin) body.scrollTop += a.bottom - b.bottom + margin;
+  else if (a.top < b.top + margin) body.scrollTop -= b.top + margin - a.top;
 }
 
 type SheetFormProps = {
   dataPromise: Promise<MovementSheetData | null>;
   form: FormState;
-  onFormChange: (form: FormState) => void;
+  onFormChange: (update: FormUpdate) => void;
   onClose: () => void;
 };
 
@@ -167,53 +284,50 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
   const pathname = usePathname();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dragY, setDragY] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const dragStartY = useRef<number | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const [lastSaved, setLastSaved] = useState<LastSaved | null>(null);
+
+  // Patrón "pending" del repo: se compara en render, sin efecto. Cuando
+  // router.refresh() trae datos nuevos, `data` deja de ser el objeto guardado.
+  const refreshing = lastSaved !== null && lastSaved.staleData === data;
 
   const accounts = data?.accounts ?? [];
   const categories = data?.categories ?? [];
   const members = data?.members ?? [];
+  const balances = data?.balances ?? {};
+
+  const balanceAccounts = [form.accountId, form.kind === "transfer" ? form.toAccountId : ""]
+    .filter((id) => id !== "")
+    .map((id) => accounts.find((account) => account.id === id))
+    .filter((account): account is Account => account !== undefined);
+
+  function savedLabel(): string {
+    const amount = money(Math.round(parseAmount(form.amount) * 100));
+    if (form.kind === "expense") {
+      const category = categories.find((c) => c.id === form.categoryId);
+      return `${amount} · ${category?.name ?? KIND_LABEL.expense}`;
+    }
+    if (form.kind === "transfer") {
+      const to = accounts.find((a) => a.id === form.toAccountId);
+      return `${amount} · Traspaso a ${to?.name ?? "otra cuenta"}`;
+    }
+    return `${amount} · ${KIND_LABEL.income}`;
+  }
 
   function closeSheet() {
     onClose();
-    setSaving(false);
-    setDragY(0);
-    setDragging(false);
-    dragStartY.current = null;
-  }
-
-  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStartY.current = e.clientY;
-    setDragging(true);
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (dragStartY.current === null) return;
-    setDragY(Math.max(0, e.clientY - dragStartY.current));
-  }
-
-  function handlePointerUp() {
-    if (dragStartY.current === null) return;
-    dragStartY.current = null;
-    setDragging(false);
-    if (dragY > 120) {
-      closeSheet();
-    } else {
-      setDragY(0);
-    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!data) {
       setError("Tu usuario no pertenece a ningún household todavía.");
       return;
     }
 
     const rawAmount = form.amount.trim();
-    const amount = Number(rawAmount.replace(/€/g, "").replace(",", "."));
+    const amount = parseAmount(rawAmount);
     if (!rawAmount || !Number.isFinite(amount) || amount <= 0) {
       setError("Introduce un importe válido.");
       return;
@@ -241,15 +355,31 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
       note: form.note.trim(),
     };
 
+    // Al crear, el foco vuelve al importe aquí, de forma síncrona: iOS solo
+    // muestra el teclado si focus() ocurre dentro del gesto (el toque en
+    // Guardar), no tras el await. Así el teclado no llega a cerrarse.
+    if (!form.id) amountRef.current?.focus();
+
     setSaving(true);
     setError(null);
     try {
       if (form.id) {
         await updateTransaction(form.id, input);
+        closeSheet();
       } else {
         await createTransaction(data.householdId, input);
+        // Al crear, la hoja se queda abierta para encadenar movimientos: se
+        // mantienen tipo, fecha y cuentas; se vacían importe, categoría y nota.
+        setLastSaved({ label: savedLabel(), staleData: data });
+        onFormChange((prev) => ({
+          ...prev,
+          // Si mientras se guardaba ya se tecleó otro importe, se respeta.
+          amount: parseAmount(prev.amount) === amount ? "" : prev.amount,
+          categoryId: "",
+          note: "",
+        }));
+        setSaving(false);
       }
-      closeSheet();
       if (pathname === "/") {
         // Salta en el Panel al mes del movimiento. Solo cambia la URL (el
         // Panel elige el mes en cliente, ver lib/url-state.ts); el refresh de
@@ -268,33 +398,38 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
   }
 
   return (
-    <div className="sheet-veil" onClick={closeSheet}>
-      <div
-        className="sheet"
-        style={{
-          transform: dragY ? `translateY(${dragY}px)` : undefined,
-          animation: dragging ? "none" : undefined,
-          transition: dragging ? "none" : "transform 0.2s ease",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          className="sheet-handle"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-        >
-          <span className="sheet-handle-bar" />
+    <MovementScreen onClose={closeSheet}>
+      <form onSubmit={handleSubmit} className="mov-panel">
+        <div className="mov-top">
+          <div className="sheet-header">
+            <h2 id="mov-title" className="sheet-title">
+              {form.id ? "Editar movimiento" : "Nuevo movimiento"}
+            </h2>
+            <button type="button" className="sheet-close" aria-label="Cerrar" onClick={closeSheet}>
+              ×
+            </button>
+          </div>
+
+          {balanceAccounts.length > 0 && (
+            <div className="sheet-balance" data-refreshing={refreshing}>
+              {balanceAccounts.map((account) => (
+                <div key={account.id} className="sheet-balance-row">
+                  <span className="sheet-balance-label">Saldo · {account.name}</span>
+                  <span className="sheet-balance-value">
+                    {moneyBalance(balances[account.id] ?? 0)}
+                  </span>
+                </div>
+              ))}
+              {lastSaved && (
+                <p className="sheet-balance-status" aria-live="polite">
+                  {refreshing ? "Actualizando saldo…" : `✓ Guardado: ${lastSaved.label}`}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="sheet-header">
-          <h2 className="sheet-title">{form.id ? "Editar movimiento" : "Nuevo movimiento"}</h2>
-          <button type="button" className="sheet-close" aria-label="Cerrar" onClick={closeSheet}>
-            ×
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-[14px]">
+        <div className="mov-body">
           <div className="kind-switch">
             {(Object.keys(KIND_LABEL) as MovementKind[]).map((kind) => (
               <button
@@ -313,6 +448,7 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
           <label className="field">
             <span className="field-label">Importe (€)</span>
             <input
+              ref={amountRef}
               className="field-control field-amount"
               inputMode="decimal"
               placeholder="0.00€"
@@ -414,17 +550,17 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
           </label>
 
           {error && <p className="field-error">{error}</p>}
+        </div>
 
-          <div className="sheet-actions">
-            <button type="submit" className="btn-save" disabled={saving}>
-              {saving ? "Guardando…" : "Guardar"}
-            </button>
-            <button type="button" className="btn-cancel" onClick={closeSheet}>
-              Cancelar
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="mov-footer">
+          <button type="submit" className="btn-save" disabled={saving}>
+            {saving ? "Guardando…" : "Guardar"}
+          </button>
+          <button type="button" className="btn-cancel" onClick={closeSheet}>
+            {lastSaved ? "Hecho" : "Cancelar"}
+          </button>
+        </div>
+      </form>
+    </MovementScreen>
   );
 }
