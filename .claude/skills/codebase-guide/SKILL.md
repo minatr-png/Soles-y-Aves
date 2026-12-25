@@ -96,7 +96,10 @@ Cancelar/Hecho or Escape (no tap-outside/swipe). For iOS it tracks `window.visua
 synchronously inside the submit gesture (iOS won't raise the keyboard after an `await`), and `.field-control`
 is 16px (shared with the login email field; iOS zooms on focus below 16px). Same rule app-wide:
 Ajustes/Movimientos text inputs and selects go to 16px under `@media (pointer: coarse)` in
-`globals.css` — any new text input/select needs ≥16px on touch screens. The root `viewport` sets `viewportFit: "cover"` so `env(safe-area-inset-*)` works.
+`globals.css` — any new text input/select needs ≥16px on touch screens. The root `viewport` deliberately does **not**
+set `viewportFit: "cover"`: in the installed iOS app it made the page draw under the status bar, so
+the translucent header left a white band behind the clock. Without it `env(safe-area-inset-*)` is 0
+and iOS keeps the app inside the safe area.
 
 **Pending-state UX pattern** (`chrome-header.tsx` person pill, delete-in-`movimientos-view.tsx`): set a
 local "pending" value immediately on click/action, compare it against the real value during render,

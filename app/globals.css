@@ -1032,7 +1032,9 @@ body {
 /* Alta/edición de movimientos (components/movement-sheet.tsx): pantalla
    completa en móvil, tarjeta centrada en escritorio. --vv-top/--vv-height los
    pone MovementScreen desde visualViewport para que, con el teclado de iOS
-   abierto, la barra de acciones quede justo encima de él. */
+   abierto, la barra de acciones quede justo encima de él. Los env(safe-area-*)
+   valen 0 mientras el viewport no use viewport-fit=cover (ver app/layout.tsx):
+   iOS ya deja la app fuera del reloj y del indicador de inicio. */
 @keyframes mov-pop {
   from {
     opacity: 0;
