@@ -1,5 +1,6 @@
 "use client";
 
+import { CategoryChart } from "@/components/category-chart";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BlurredAmount } from "@/components/blurred-amount";
@@ -9,12 +10,8 @@ import { currentSearchParams, updateSearchParams } from "@/lib/url-state";
 import {
   MONTHS_FULL,
   accountBalance,
-  balanceOf,
-  buildDonutGradient,
-  categoryTotals,
   formatShortDate,
   isInMonth,
-  isThroughMonth,
   isTransactionInScope,
   movementColor,
   movementLabel,
@@ -138,12 +135,6 @@ export function PanelView({ members, accounts, categories, allTransactions }: Pr
   const expense = sumByKind(monthTx, "expense");
   const balance = income - expense;
 
-  const ytdTx = useMemo(
-    () => scopedTx.filter((t) => isThroughMonth(t, year, month)),
-    [scopedTx, year, month],
-  );
-  const ytdBalance = balanceOf(ytdTx);
-
   const totalMoney = useMemo(
     () => totalBalance(allTransactions, scopeIds),
     [allTransactions, scopeIds],
@@ -159,13 +150,6 @@ export function PanelView({ members, accounts, categories, allTransactions }: Pr
         .map((a) => ({ account: a, balanceCents: accountBalance(a.id, allTransactions) })),
     [accounts, scopeIds, allTransactions],
   );
-
-  const catTotals = useMemo(
-    () => categoryTotals(monthExpenseTx, categories),
-    [monthExpenseTx, categories],
-  );
-  const largestCategory = catTotals[0]?.totalCents ?? 0;
-  const donutGradient = buildDonutGradient(catTotals, expense);
 
   const notesTx = useMemo(
     () =>
@@ -271,11 +255,12 @@ export function PanelView({ members, accounts, categories, allTransactions }: Pr
       </div>
 
       <div className="kpi-grid">
-        <div className="glass-card">
+        <div
+          className="kpi-filled max-[640px]:col-span-full"
+          data-tone={balance >= 0 ? "positive" : "negative"}
+        >
           <p className="kicker">Balance del mes</p>
-          <p className={`kpi-figure ${balance >= 0 ? "figure-positive" : "figure-negative"}`}>
-            {signed(balance)}
-          </p>
+          <p className="kpi-figure">{signed(balance)}</p>
         </div>
         <div className="kpi-solid-green">
           <p className="kicker">Ingresos</p>
@@ -285,58 +270,14 @@ export function PanelView({ members, accounts, categories, allTransactions }: Pr
           <p className="kicker">Gastos</p>
           <p className="kpi-figure figure-negative">{money(expense)}</p>
         </div>
-        <div className="kpi-filled" data-tone={ytdBalance >= 0 ? "positive" : "negative"}>
-          <p className="kicker">Ahorrado en {year}</p>
-          <p className="kpi-figure">{signed(ytdBalance)}</p>
-        </div>
       </div>
 
-      <div className="charts-grid">
-        <div className="glass-card flex flex-col items-center gap-4">
-          <p className="kicker self-start">Gasto por categoría</p>
-          <div className="donut" style={{ background: donutGradient }}>
-            <div className="donut-hole">
-              <span className="donut-kicker">Total</span>
-              <span className="donut-hole-total">{money(expense)}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="glass-card flex flex-col gap-3">
-          <p className="kicker">Ranking</p>
-          {catTotals.length === 0 ? (
-            <p className="text-sm text-[rgba(32,30,29,.55)]">Sin gastos registrados este mes.</p>
-          ) : (
-            <div className="flex flex-col gap-[11px]">
-              {catTotals.map(({ category, totalCents }) => (
-                <div key={category.id} className="ranking-row">
-                  <div className="ranking-name">
-                    <span className="ranking-chip" style={{ background: category.color }} />
-                    <span className="truncate">{category.name}</span>
-                  </div>
-                  <span className="ranking-amount">
-                    <BlurredAmount categoryId={category.id}>{money2(totalCents)}</BlurredAmount>
-                  </span>
-                  <div className="ranking-track-row">
-                    <div className="ranking-track">
-                      <div
-                        className="ranking-track-fill"
-                        style={{
-                          width: `${(totalCents / largestCategory) * 100}%`,
-                          background: category.color,
-                        }}
-                      />
-                    </div>
-                    <span className="ranking-share">
-                      {Math.round((totalCents / expense) * 100)}%
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <CategoryChart
+        expenses={monthExpenseTx}
+        categories={categories}
+        expense={expense}
+        period="mes"
+      />
 
       <div className="glass-card flex flex-col">
         <button type="button" className="notes-header-btn" onClick={() => setNotesOpen((v) => !v)}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { CategoryChart } from "@/components/category-chart";
 import { useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Account, Category, HouseholdMember, Transaction } from "@/lib/supabase/types";
@@ -209,6 +210,13 @@ export function AnoView({ members, accounts, categories, transactions }: Props) 
           })}
         </div>
       </div>
+
+      <CategoryChart
+        expenses={scopedExpenseTx}
+        categories={categories}
+        expense={yearExpense}
+        period="año"
+      />
 
       <div className="glass-card flex flex-col gap-4">
         <div>
