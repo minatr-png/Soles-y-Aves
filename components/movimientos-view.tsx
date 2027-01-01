@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Account, Category, HouseholdMember, MovementKind, Transaction } from "@/lib/supabase/types";
-import { money2, signed } from "@/lib/format";
+import { money2, moneyBalance, signed } from "@/lib/format";
 import {
+  accountBalance,
   formatShortDateWithYear,
   isTransactionInScope,
   isTransactionOnAccount,
@@ -110,13 +111,17 @@ export function MovimientosView({ members, accounts, categories, transactions }:
   );
   // Al cambiar de persona la cuenta elegida puede quedar fuera de alcance:
   // se ignora al filtrar y se limpia de la URL.
-  const accInScope = accParam !== "all" && availableAccounts.some((a) => a.id === accParam);
-  const effectiveAcc = accInScope ? accParam : "all";
+  const selectedAccount = availableAccounts.find((a) => a.id === accParam);
+  const effectiveAcc = selectedAccount?.id ?? "all";
+  const balance = useMemo(
+    () => effectiveAcc === "all" ? null : accountBalance(effectiveAcc, scopedTx),
+    [effectiveAcc, scopedTx],
+  );
 
   useEffect(() => {
-    if (accParam !== "all" && !accInScope) setParam("acc", "all");
+    if (accParam !== effectiveAcc) setParam("acc", "all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accParam, accInScope]);
+  }, [accParam, effectiveAcc]);
 
   const filtered = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -267,6 +272,15 @@ export function MovimientosView({ members, accounts, categories, transactions }:
           onChange={(e) => setSearchText(e.target.value)}
         />
       </div>
+
+      {selectedAccount && balance !== null && (
+        <div className="movement-balance">
+          <div className="sheet-balance-row">
+            <span className="sheet-balance-label">Saldo · {selectedAccount.name}</span>
+            <span className="sheet-balance-value">{moneyBalance(balance)}</span>
+          </div>
+        </div>
+      )}
 
       {deleteError && <p className="field-error">{deleteError}</p>}
 

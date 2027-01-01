@@ -1358,13 +1358,22 @@ body {
   letter-spacing: -0.025em;
 }
 
-.filter-bar {
-  padding: 14px;
-  border-radius: 18px;
+.filter-bar,
+.movement-balance {
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--glass-border);
+}
+
+.movement-balance {
+  padding: 10px 14px;
+  border-radius: 14px;
+}
+
+.filter-bar {
+  padding: 14px;
+  border-radius: 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
