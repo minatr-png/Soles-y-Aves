@@ -117,7 +117,7 @@ over a spinner-and-await.
 - **`mutations.ts`** — writes, deliberately **not** server-only — called straight from `"use client"`
   components using the browser's already-authenticated session. Exports: `createTransaction`,
   `createCategory`, `renameCategory`, `archiveCategory`, `createAccount`, `renameAccount`,
-  `updateAccountOwner`, `archiveAccount`, `deleteTransaction`, `updateTransaction`. Callers call
+  `updateAccountOwner`, `setAccountArchived`, `deleteTransaction`, `updateTransaction`. Callers call
   `router.refresh()` after a successful write to re-run the Server Component fetch (no server actions
   for CRUD — only auth uses server actions).
 - **`derive.ts`** — pure, framework-agnostic aggregation/derivation logic shared by Panel/Año/
@@ -208,9 +208,10 @@ file is gone — be explicit about this if you ever rebuild real migrations):
   (`owner_user_id === null`), `"a"`/`"b"` = each member's own accounts; a transfer counts as "in scope"
   if **either** side's account is in scope. Explicit non-goal: **no per-person spending comparison** —
   the person filter only scopes which accounts get summed, never "who spent more."
-- Deletes: `Account`/`Category` are soft-deleted (`archived` boolean), and can only be archived while
-  their usage count (`categoryUsageCount`/`accountUsageCount` in `lib/derive.ts`) is 0 (enforced by
-  disabling the button in `ajustes-view.tsx`, not by a DB constraint). `Transaction` deletes are hard
+- Accounts can be deactivated/reactivated in Ajustes via `archived` regardless of usage.
+  Keep them in listAccounts for reporting, filters and balances. Movement pickers exclude
+  inactive accounts except the original account for each side when editing.
+- Categories can only be archived in Ajustes when usage is zero. `Transaction` deletes are hard
   (`deleteTransaction` really deletes the row).
 
 ## Env / config

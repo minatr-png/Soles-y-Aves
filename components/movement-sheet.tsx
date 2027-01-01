@@ -28,6 +28,8 @@ type LastSaved = {
 
 type FormState = {
   id: string | null;
+  originalAccountId?: string;
+  originalToAccountId?: string | null;
   kind: MovementKind;
   amount: string;
   date: string;
@@ -103,6 +105,8 @@ function parseAmount(value: string): number {
 function formFromTransaction(tx: Transaction): FormState {
   return {
     id: tx.id,
+    originalAccountId: tx.account_id,
+    originalToAccountId: tx.to_account_id,
     kind: tx.kind,
     amount: finalizeAmountInput((tx.amount_cents / 100).toFixed(2)),
     date: tx.occurred_on,
@@ -292,6 +296,8 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
   const refreshing = lastSaved !== null && lastSaved.staleData === data;
 
   const accounts = data?.accounts ?? [];
+  const sourceAccounts = accounts.filter((a) => !a.archived || a.id === form.originalAccountId);
+  const targetAccounts = accounts.filter((a) => !a.archived || a.id === form.originalToAccountId);
   const categories = data?.categories ?? [];
   const members = data?.members ?? [];
   const balances = data?.balances ?? {};
@@ -332,11 +338,11 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
       setError("Introduce un importe válido.");
       return;
     }
-    if (!form.accountId) {
+    if (!sourceAccounts.some((a) => a.id === form.accountId)) {
       setError(form.kind === "transfer" ? "Elige la cuenta de origen." : "Elige una cuenta.");
       return;
     }
-    if (form.kind === "transfer" && (!form.toAccountId || form.toAccountId === form.accountId)) {
+    if (form.kind === "transfer" && (!targetAccounts.some((a) => a.id === form.toAccountId) || form.toAccountId === form.accountId)) {
       setError("Elige dos cuentas distintas para el traspaso.");
       return;
     }
@@ -465,6 +471,26 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
             />
           </label>
 
+          {form.kind === "expense" && (
+            <label className="field">
+              <span className="field-label">Categoría</span>
+              <select
+                className="field-control"
+                value={form.categoryId}
+                onChange={(e) => onFormChange({ ...form, categoryId: e.target.value })}
+              >
+                <option value="" disabled>
+                  Selecciona una categoría
+                </option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <label className="field">
             <span className="field-label">Fecha</span>
             <input
@@ -483,9 +509,9 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
               onChange={(e) => onFormChange({ ...form, accountId: e.target.value })}
             >
               <option value="" disabled>
-                Selecciona una cuenta
+                {sourceAccounts.length ? "Selecciona una cuenta" : "Activa o crea una cuenta en Ajustes"}
               </option>
-              {accounts.map((account) => (
+              {sourceAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name} — {ownerLabel(account, members)}
                 </option>
@@ -505,7 +531,7 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
                   <option value="" disabled>
                     Selecciona una cuenta
                   </option>
-                  {accounts.map((account) => (
+                  {targetAccounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.name} — {ownerLabel(account, members)}
                     </option>
@@ -517,26 +543,6 @@ function SheetForm({ dataPromise, form, onFormChange, onClose }: SheetFormProps)
                 cuentas.
               </p>
             </>
-          )}
-
-          {form.kind === "expense" && (
-            <label className="field">
-              <span className="field-label">Categoría</span>
-              <select
-                className="field-control"
-                value={form.categoryId}
-                onChange={(e) => onFormChange({ ...form, categoryId: e.target.value })}
-              >
-                <option value="" disabled>
-                  Selecciona una categoría
-                </option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </label>
           )}
 
           <label className="field">

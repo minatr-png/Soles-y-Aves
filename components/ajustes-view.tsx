@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Account, Category, HouseholdMember, Transaction } from "@/lib/supabase/types";
 import { moneyBalance } from "@/lib/format";
 import { accountBalance, accountUsageCount, categoryUsageCount } from "@/lib/derive";
 import {
-  archiveAccount,
+  setAccountArchived,
   archiveCategory,
   createAccount,
   createCategory,
@@ -141,17 +141,6 @@ export function AjustesView({ householdId, members, accounts, categories, transa
     }
   }
 
-  async function handleDeleteAccount(account: Account) {
-    if (accountUsageCount(account.id, transactions) > 0) return;
-    setAccError(null);
-    try {
-      await archiveAccount(account.id);
-      router.refresh();
-    } catch {
-      setAccError("No se ha podido borrar la cuenta.");
-    }
-  }
-
   return (
     <div className="settings-grid">
       <div className="glass-card">
@@ -221,7 +210,7 @@ export function AjustesView({ householdId, members, accounts, categories, transa
       <div className="glass-card">
         <h2 className="settings-card-title">Cuentas</h2>
         <p className="settings-help">
-          Cambia el nombre o el titular. Solo se borran las cuentas sin movimientos.
+          Las cuentas desactivadas conservan su saldo e historial y se ocultan al añadir movimientos.
         </p>
 
         <form className="create-row" onSubmit={handleCreateAccount}>
@@ -267,7 +256,7 @@ export function AjustesView({ householdId, members, accounts, categories, transa
                     {moneyBalance(accountBalance(account.id, transactions))}
                   </span>
                 </div>
-                <div className="account-row-bottom">
+                <div className="account-row-bottom flex-wrap">
                   <select
                     className="owner-select"
                     value={account.owner_user_id ?? ""}
@@ -281,15 +270,7 @@ export function AjustesView({ householdId, members, accounts, categories, transa
                     ))}
                   </select>
                   <span className="acc-usage">{usage} mov.</span>
-                  <button
-                    type="button"
-                    className="row-action-btn"
-                    aria-label="Borrar cuenta"
-                    disabled={usage > 0}
-                    onClick={() => handleDeleteAccount(account)}
-                  >
-                    ×
-                  </button>
+                  <AccountSwitch account={account} />
                 </div>
               </div>
             );
@@ -306,5 +287,48 @@ export function AjustesView({ householdId, members, accounts, categories, transa
         </div>
       </div>
     </div>
+  );
+}
+
+function AccountSwitch({ account }: { account: Account }) {
+  const router = useRouter();
+  const [archived, setArchived] = useOptimistic(account.archived);
+  const [pending, startTransition] = useTransition();
+  const [failed, setFailed] = useState(false);
+
+  function toggle() {
+    setFailed(false);
+    startTransition(async () => {
+      const next = !account.archived;
+      setArchived(next);
+      try {
+        await setAccountArchived(account.id, next);
+        startTransition(() => router.refresh());
+      } catch {
+        setFailed(true);
+      }
+    });
+  }
+
+  return (
+    <>
+      <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--ink-muted-70)]">
+        <input
+          type="checkbox"
+          role="switch"
+          className="account-switch"
+          checked={!archived}
+          aria-label={`Cuenta activa: ${account.name}`}
+          disabled={pending}
+          onChange={toggle}
+        />
+        {archived ? "Inactiva" : "Activa"}
+      </label>
+      {failed && (
+        <p role="alert" className="field-error w-full">
+          No se pudo actualizar {account.name}. Se ha restaurado el estado anterior.
+        </p>
+      )}
+    </>
   );
 }

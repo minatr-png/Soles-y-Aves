@@ -1856,6 +1856,45 @@ body {
   gap: 12px;
 }
 
+.account-switch {
+  appearance: none;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  cursor: pointer;
+}
+
+.account-switch::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px var(--rule-strong);
+}
+
+.account-switch:checked {
+  background: #f97316;
+}
+
+.account-switch:checked::before {
+  transform: translateX(14px);
+}
+
+.account-switch:focus-visible {
+  outline: 2px solid #c2410c;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-switch { transition: background-color 180ms ease; }
+  .account-switch::before { transition: transform 180ms ease; }
+}
+
 .owner-select {
   min-height: 38px;
   border-radius: 12px;

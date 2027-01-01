@@ -52,7 +52,6 @@ export const listAccounts = cache(async (householdId: string): Promise<Account[]
     .from("accounts")
     .select("*")
     .eq("household_id", householdId)
-    .eq("archived", false)
     .order("sort_order", { ascending: true });
 
   if (error) throw error;

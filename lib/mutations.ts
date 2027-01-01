@@ -108,9 +108,14 @@ export async function updateAccountOwner(id: string, ownerUserId: string | null)
   if (error) throw error;
 }
 
-export async function archiveAccount(id: string): Promise<void> {
+export async function setAccountArchived(id: string, archived: boolean): Promise<void> {
   const supabase = createClient();
-  const { error } = await supabase.from("accounts").update({ archived: true }).eq("id", id);
+  const { error } = await supabase
+    .from("accounts")
+    .update({ archived })
+    .eq("id", id)
+    .select("id")
+    .single();
   if (error) throw error;
 }
 
